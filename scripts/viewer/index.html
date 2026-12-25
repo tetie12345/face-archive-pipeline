@@ -1,0 +1,137 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Face Explorer</title>
+<style>
+  :root { --fg:#e8e8ea; --bg:#141417; --card:#1e1e23; --acc:#7aa2ff; --bd:#2c2c33; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px system-ui,sans-serif; display:flex; height:100vh; }
+  #side { width:280px; min-width:220px; background:var(--card); border-right:1px solid var(--bd); display:flex; flex-direction:column; }
+  #search { margin:8px; padding:8px 10px; background:var(--bg); color:var(--fg); border:1px solid var(--bd); border-radius:8px; }
+  #plist { overflow-y:auto; flex:1; }
+  .prow { padding:7px 14px; cursor:pointer; display:flex; justify-content:space-between; border-bottom:1px solid var(--bd); }
+  .prow:hover { background:#2a2a32; }
+  .prow.sel { background:var(--acc); color:#10131a; font-weight:600; }
+  #main { flex:1; display:flex; flex-direction:column; }
+  #head { padding:10px 16px; border-bottom:1px solid var(--bd); display:flex; gap:14px; align-items:center; }
+  #head b { font-size:16px; }
+  label.chkb { display:flex; gap:5px; align-items:center; cursor:pointer; user-select:none; }
+  #grid { overflow-y:auto; flex:1; padding:18px; display:grid; grid-template-columns:repeat(auto-fill,320px); gap:22px; align-content:start; justify-content:start; }
+  .cell { position:relative; width:320px; height:240px; background:#0d0d10; border:1px solid var(--bd); border-radius:8px; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+  .cell img { max-width:100%; max-height:100%; width:auto; height:auto; object-fit:contain; cursor:zoom-in; }
+  .cell .ovl { position:absolute; inset:0; pointer-events:none; }
+  .fbox { position:absolute; border:2px solid var(--acc); box-shadow:0 0 0 1px #000a; }
+  .cap { position:absolute; left:0; right:0; bottom:0; background:#000b; font-size:10px; padding:3px 6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #lb { position:fixed; inset:0; background:#000e; display:none; z-index:9; }
+  #lb.on { display:flex; }
+  #lbwrap { position:relative; margin:auto; max-width:94vw; max-height:94vh; }
+  #lbimg { max-width:94vw; max-height:94vh; display:block; }
+  #lbcap { position:absolute; top:8px; left:10px; color:#fff; font-size:13px; background:#0009; padding:4px 8px; border-radius:6px; }
+  #lbclose { position:absolute; top:8px; right:10px; color:#fff; font-size:22px; cursor:pointer; background:#0009; border-radius:6px; padding:2px 10px; }
+</style>
+</head>
+<body>
+<div id="side">
+  <input id="search" placeholder="filter persons…">
+  <div id="plist"></div>
+</div>
+<div id="main">
+  <div id="head">
+    <b id="selname">select a person</b>
+    <span id="selinfo"></span>
+    <label class="chkb"><input type="checkbox" id="boxes" checked> highlight faces</label>
+    <label class="chkb"><input type="checkbox" id="uniq" checked> one tile per photo</label>
+  </div>
+  <div id="grid"></div>
+</div>
+<div id="lb" onclick="if(event.target.id!='lbclose')closeLb()"><div id="lbwrap">
+  <img id="lbimg"><div id="lbcap"></div><span id="lbclose" onclick="closeLb()">✕</span>
+</div></div>
+<script>
+let IDX=null, SEL=null;
+const $=s=>document.querySelector(s);
+fetch('/index.json').then(r=>r.json()).then(d=>{IDX=d.persons; renderList('');});
+function esc(s){return s.replace(/&/g,'&').replace(/</g,'<');}
+function renderList(q){
+  const el=$('#plist'); el.innerHTML='';
+  for(const p of IDX){
+    if(q && !p.label.toLowerCase().includes(q)) continue;
+    const d=document.createElement('div');
+    d.className='prow'+(SEL&&SEL.label===p.label?' sel':'');
+    d.innerHTML=`<span>${esc(p.label)}</span><span>${p.faces.length}</span>`;
+    d.onclick=()=>select(p);
+    el.appendChild(d);
+  }
+}
+$('#search').oninput=e=>renderList(e.target.value.toLowerCase());
+function imgURL(p, full){return '/img?path='+encodeURIComponent(p)+(full?'&full=1':'');}
+function select(p){
+  SEL=p;
+  $('#selname').textContent=p.label;
+  const dates=[...new Set(p.faces.map(f=>f.p.split('_')[0]).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)))].sort();
+  $('#selinfo').textContent=`${p.faces.length} faces · ${dates[0]||'?'} → ${dates.at(-1)||'?'}`;
+  renderList($('#search').value.toLowerCase());
+  drawGrid();
+}
+$('#boxes').onchange=drawGrid; $('#uniq').onchange=drawGrid;
+function drawGrid(){
+  if(!SEL) return;
+  const g=$('#grid'); g.innerHTML='';
+  const bybox=$('#boxes').checked, uniq=$('#uniq').checked;
+  // group faces by photo
+  const byp=new Map();
+  for(const f of SEL.faces){ if(!byp.has(f.p)) byp.set(f.p,[]); byp.get(f.p).push(f); }
+  const entries=[...byp.entries()];
+  const shown= uniq? entries : SEL.faces.map(f=>[f.p,[f]]);
+  let i=0;
+  for(const [path,faces] of shown){
+    i++; if(i>2000) break;
+    const cell=document.createElement('div'); cell.className='cell';
+    const img=new Image(); img.src=imgURL(path);
+    img.onerror=()=>{cell.style.opacity=.35;};
+    img.onclick=()=>openLb(path,faces);
+    cell.appendChild(img);
+    if(bybox){
+      const ovl=document.createElement('div'); ovl.className='ovl';
+      img.onload=()=>{
+        ovl.innerHTML='';
+        for(const f of faces){
+          const b=document.createElement('div'); b.className='fbox';
+          b.style.left=(f.x/img.naturalWidth*100)+'%';
+          b.style.top=(f.y/img.naturalHeight*100)+'%';
+          b.style.width=(f.w/img.naturalWidth*100)+'%';
+          b.style.height=(f.h/img.naturalHeight*100)+'%';
+          ovl.appendChild(b);
+        }
+      };
+      cell.appendChild(ovl);
+    }
+    const cap=document.createElement('div'); cap.className='cap'; cap.textContent=path.split('/').pop();
+    cell.appendChild(cap);
+    g.appendChild(cell);
+  }
+}
+function openLb(path,faces){
+  const img=$('#lbimg'); img.src=imgURL(path, true);
+  $('#lbcap').textContent=path.split('/').pop()+' · '+faces.length+' face(s)';
+  img.onload=()=>{
+    // clear old overlay boxes
+    [...$('#lbwrap').querySelectorAll('.fbox')].forEach(b=>b.remove());
+    for(const f of faces){
+      const b=document.createElement('div'); b.className='fbox';
+      b.style.position='absolute';
+      b.style.left=(f.x/img.naturalWidth*100)+'%';
+      b.style.top=(f.y/img.naturalHeight*100)+'%';
+      b.style.width=(f.w/img.naturalWidth*100)+'%';
+      b.style.height=(f.h/img.naturalHeight*100)+'%';
+      $('#lbwrap').appendChild(b);
+    }
+  };
+  $('#lb').classList.add('on');
+}
+function closeLb(){ $('#lb').classList.remove('on'); }
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeLb();});
+</script>
+</body>
+</html>

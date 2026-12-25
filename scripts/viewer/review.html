@@ -1,0 +1,66 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Merge Review</title>
+<style>
+:root{--fg:#e8e8ea;--bg:#141417;--card:#1e1e23;--acc:#7aa2ff;--bad:#ff6b6b;--bd:#2c2c33;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px system-ui,sans-serif}
+#head{position:sticky;top:0;background:var(--card);padding:10px 16px;border-bottom:1px solid var(--bd);display:flex;gap:14px;align-items:center;z-index:5}
+#head b{font-size:15px}
+.sect{padding:6px 16px;border-bottom:1px solid var(--bd);display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.sect h2{margin:0;font-size:15px;min-width:120px}
+.sect .meta{opacity:.75}
+.grid{padding:10px 16px 20px;display:grid;grid-template-columns:repeat(auto-fill,320px);gap:16px}
+.cell{position:relative;width:320px;height:240px;background:#0d0d10;border:1px solid var(--bd);border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.cell img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}
+.mbox{position:absolute;border:2px solid #ffd166;box-shadow:0 0 0 1px #000a}
+.cap{position:absolute;left:0;right:0;bottom:0;background:#000b;font-size:10px;padding:3px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reject{position:absolute;top:6px;right:6px;background:var(--bad);color:#fff;border:0;border-radius:6px;padding:3px 9px;cursor:pointer;font-size:11px}
+.reject.done{background:#3a3a44}
+</style></head>
+<body>
+<div id="head"><b>Auto-merge review</b><span id="stats"></span><span>yellow box = the moved face · ✕ rejects that whole source cluster (undo by telling me)</span></div>
+<div id="content"></div>
+<script>
+const $=s=>document.querySelector(s);
+fetch('/review_index.json').then(r=>r.json()).then(d=>{
+  const content=$('#content');
+  let tf=0, tc=0;
+  for(const pp of d.persons){ tf+=pp.moved_faces.length; tc+=pp.clusters.length; }
+  $('#stats').textContent=`threshold ${d.threshold} · ${tf} moved faces in ${tc} clusters`;
+  for(const pp of d.persons){
+    const sect=document.createElement('div'); sect.className='sect';
+    sect.innerHTML=`<h2>${pp.label}</h2><span class="meta">${pp.moved_faces.length} faces from ${pp.clusters.length} clusters</span>`;
+    content.appendChild(sect);
+    const grid=document.createElement('div'); grid.className='grid';
+    const bycluster={};
+    for(const f of pp.moved_faces){ (bycluster[f.from]=bycluster[f.from]||[]).push(f); }
+    for(const [from,faces] of Object.entries(bycluster)){
+      for(const f of faces){
+        const cell=document.createElement('div'); cell.className='cell';
+        const img=new Image(); img.src='/img?path='+encodeURIComponent(f.p);
+        img.onload=()=>{ const b=document.createElement('div'); b.className='mbox';
+          b.style.left=(f.x/img.naturalWidth*100)+'%'; b.style.top=(f.y/img.naturalHeight*100)+'%';
+          b.style.width=(f.w/img.naturalWidth*100)+'%'; b.style.height=(f.h/img.naturalHeight*100)+'%';
+          cell.appendChild(b); };
+        cell.appendChild(img);
+        const cap=document.createElement('div'); cap.className='cap';
+        cap.textContent=`${f.p.split('/').pop()} · sim ${f.sim} · from ${f.from}`;
+        cell.appendChild(cap);
+        const btn=document.createElement('button'); btn.className='reject'; btn.textContent='✕';
+        btn.title='reject this cluster';
+        btn.onclick=async()=>{
+          if(btn.classList.contains('done')) return;
+          btn.classList.add('done'); btn.textContent='…';
+          const r=await fetch('/reject',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({from:from,to:pp.label})});
+          if(r.ok){ btn.textContent='✕ rejected'; } else { btn.textContent='✕'; btn.classList.remove('done'); }
+        };
+        cell.appendChild(btn);
+        grid.appendChild(cell);
+      }
+    }
+    content.appendChild(grid);
+  }
+});
+</script></body></html>

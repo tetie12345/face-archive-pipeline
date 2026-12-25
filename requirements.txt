@@ -1,0 +1,7 @@
+numpy
+opencv-python-headless
+insightface
+onnxruntime
+rawpy
+scikit-learn
+Pillow

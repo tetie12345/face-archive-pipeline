@@ -1,0 +1,8 @@
+# working data (never commit biometric data or your archive!)
+*.tsv
+*.json
+*.csv
+!names.example.csv
+rawjpeg_cache/
+insightface_home/
+__pycache__/
